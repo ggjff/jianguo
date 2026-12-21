@@ -498,7 +498,6 @@ struct ReaderView: View {
     var body: some View {
         GeometryReader { geo in
             let pageTexts = pages(width: geo.size.width, height: geo.size.height)
-            let _ = DispatchQueue.main.async { currentPageCount = pageTexts.count }
             let prevTexts = neighborParagraphs[index - 1].map {
                 pages(paragraphs: $0, title: chapters[index - 1].title,
                       width: geo.size.width, height: geo.size.height)
@@ -606,14 +605,15 @@ struct ReaderView: View {
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden(!showControls)
         .toolbar(.hidden, for: .tabBar)
-        .overlay(alignment: .top) {
+        .overlay(alignment: .bottomLeading) {
             if !showControls {
             Text(chapter?.title ?? "")
-                .font(.caption)
-                .foregroundStyle(theme.foreground.opacity(0.5))
+                .font(.caption2)
+                .foregroundStyle(theme.foreground.opacity(0.45))
                 .lineLimit(1)
-                .padding(.top, 6)
-                .padding(.horizontal, 70)
+                .padding(.leading, 20)
+                .padding(.bottom, 6)
+                .padding(.trailing, 80)
             }
         }
         .overlay(alignment: .topLeading) {
@@ -629,25 +629,6 @@ struct ReaderView: View {
                 .background(.ultraThinMaterial, in: Capsule())
                 .padding(.leading, 16)
                 .padding(.top, 8)
-                .transition(.opacity)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if showControls {
-                VStack(spacing: 4) {
-                    Slider(value: Binding(
-                        get: { Double(page) },
-                        set: { page = Int($0.rounded()) }),
-                        in: 0...Double(max(1, currentPageCount - 1)), step: 1)
-                    Text("第 \(page + 1)/\(currentPageCount) 页")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 10)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-                .padding(.horizontal, 16)
-                .padding(.bottom, 84)
                 .transition(.opacity)
             }
         }
@@ -707,11 +688,12 @@ struct ReaderView: View {
         }
     }
 
-    @State private var currentPageCount = 1
     @State private var lastToggleAt = Date.distantPast
+    @State private var bookmarkTick = 0
 
     private var isBookmarked: Bool {
-        BookmarkStore.list(book.id).contains {
+        _ = bookmarkTick
+        return BookmarkStore.list(book.id).contains {
             $0.chapterIndex == index && $0.pageIndex == page
         }
     }
@@ -719,6 +701,7 @@ struct ReaderView: View {
     private func toggleBookmark() {
         BookmarkStore.toggle(bookId: book.id, chapterIndex: index,
                              chapterTitle: chapter?.title ?? "", pageIndex: page)
+        bookmarkTick += 1
     }
 
     private func handleTap(_ location: CGPoint, size: CGSize, total: Int) {
@@ -727,10 +710,7 @@ struct ReaderView: View {
             let inBack = location.x < 90 && location.y < 110
             let inTools = location.x > size.width - 220
                 && location.y > size.height - 110
-            // 进度条在底部胶囊上方一整条，点它跳页不要误触沉浸
-            let inSlider = location.y > size.height - 165
-                && location.y < size.height - 75
-            if inBack || inTools || inSlider { return }
+            if inBack || inTools { return }
             toggleControls()
             return
         }
