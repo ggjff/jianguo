@@ -85,7 +85,7 @@ jobs:
           echo "TAG=$TAG" >> "$GITHUB_ENV"
 
       - name: Update SideStore source
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.os == 'macos-26-intel'
         env:
           RUN_NUMBER: ${{ github.run_number }}
           REPO: ${{ github.repository }}
