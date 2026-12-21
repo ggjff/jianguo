@@ -344,6 +344,9 @@ struct ReaderView: View {
     @State private var loading = true
     @State private var errorText: String?
     @State private var showControls = false
+    @State private var page = 0
+    @State private var pendingLastPage = false
+    @State private var hideTask: Task<Void, Never>?
     @AppStorage("readerFontSize") private var fontSize: Double = 19
     @AppStorage("readerTheme") private var themeRaw: Int = 0
 
@@ -356,46 +359,110 @@ struct ReaderView: View {
     private var theme: ReaderTheme { ReaderTheme(rawValue: themeRaw) ?? .white }
     private var chapter: Chapter? { chapters.indices.contains(index) ? chapters[index] : nil }
 
+    // 按字号和可用区域估算分页（中文按全角字宽）
+    private func pages(width: CGFloat, height: CGFloat) -> [String] {
+        let charsPerLine = max(8, Int((width - 40) / fontSize))
+        let lineHeight = fontSize * 1.65
+        let linesPerPage = max(6, Int((height - 48) / lineHeight))
+        var lines: [String] = []
+        if let title = chapter?.title, !title.isEmpty {
+            lines.append(title)
+            lines.append("")
+        }
+        for p in paragraphs {
+            let text = "　　" + p
+            var rest = Substring(text)
+            while !rest.isEmpty {
+                lines.append(String(rest.prefix(charsPerLine)))
+                rest = rest.dropFirst(charsPerLine)
+            }
+            lines.append("")
+        }
+        if lines.isEmpty { return [""] }
+        var result: [String] = []
+        var i = 0
+        while i < lines.count {
+            result.append(lines[i..<min(i + linesPerPage, lines.count)].joined(separator: "\n"))
+            i += linesPerPage
+        }
+        return result
+    }
+
     var body: some View {
-        ZStack {
-            theme.background.ignoresSafeArea()
-            if loading {
-                ProgressView()
-            } else if let errorText = errorText {
-                VStack(spacing: 12) {
-                    Text(errorText).foregroundStyle(theme.foreground)
-                    Button("重试") { Task { await load() } }
-                }
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(chapter?.title ?? "")
-                            .font(.title3).bold()
-                            .foregroundStyle(theme.foreground)
-                        ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, p in
-                            Text(p)
-                                .font(.system(size: fontSize))
-                                .lineSpacing(fontSize * 0.45)
-                                .foregroundStyle(theme.foreground)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        HStack {
-                            Button("上一章") { go(index - 1) }
-                                .disabled(index <= 0)
-                            Spacer()
-                            Button("下一章") { go(index + 1) }
-                                .disabled(index >= chapters.count - 1)
-                        }
-                        .padding(.top, 24)
+        GeometryReader { geo in
+            let pageTexts = pages(width: geo.size.width, height: geo.size.height)
+            ZStack {
+                theme.background.ignoresSafeArea()
+                if loading {
+                    ProgressView()
+                } else if let errorText = errorText {
+                    VStack(spacing: 12) {
+                        Text(errorText).foregroundStyle(theme.foreground)
+                        Button("重试") { Task { await load() } }
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
+                } else {
+                    Text(pageTexts[min(page, pageTexts.count - 1)])
+                        .font(.system(size: fontSize))
+                        .lineSpacing(fontSize * 0.45)
+                        .foregroundStyle(theme.foreground)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 16)
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Text(chapter?.title ?? "")
+                                .lineLimit(1)
+                            Spacer()
+                            Text("\(min(page, pageTexts.count - 1) + 1)/\(pageTexts.count)")
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(theme.foreground.opacity(0.45))
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 6)
+                    }
                 }
-                .id(index)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { location in
+                // 九宫格：左上/左中上一页，右上/右中/下部下一页，上中/正中呼出工具栏
+                let col = location.x < geo.size.width / 3 ? 0 : (location.x > geo.size.width * 2 / 3 ? 2 : 1)
+                let row = location.y < geo.size.height / 3 ? 0 : (location.y > geo.size.height * 2 / 3 ? 2 : 1)
+                if row == 2 {
+                    turnPage(1, total: pageTexts.count)
+                } else if col == 0 {
+                    turnPage(-1, total: pageTexts.count)
+                } else if col == 2 {
+                    turnPage(1, total: pageTexts.count)
+                } else {
+                    toggleControls()
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 40)
+                    .onEnded { value in
+                        if value.translation.width < -40 {
+                            turnPage(1, total: pageTexts.count)
+                        } else if value.translation.width > 40 {
+                            turnPage(-1, total: pageTexts.count)
+                        }
+                    }
+            )
+            .onChange(of: loading) { _, isLoading in
+                if !isLoading && pendingLastPage {
+                    page = max(0, pageTexts.count - 1)
+                    pendingLastPage = false
+                }
+            }
+            .onChange(of: fontSize) { _, _ in
+                page = min(page, max(0, pageTexts.count - 1))
             }
         }
         .navigationTitle(chapter?.title ?? book.name)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarHidden(!showControls)
+        .statusBarHidden(!showControls)
+        .toolbar(showControls ? .visible : .hidden, for: .bottomBar)
         .toolbar {
             ToolbarItemGroup(placement: .bottomBar) {
                 Button { go(index - 1) } label: { Image(systemName: "chevron.left") }
@@ -418,11 +485,38 @@ struct ReaderView: View {
             }
         }
         .task { await load() }
+        .onDisappear { hideTask?.cancel() }
     }
 
-    private func go(_ newIndex: Int) {
+    private func toggleControls() {
+        withAnimation { showControls.toggle() }
+        hideTask?.cancel()
+        if showControls {
+            hideTask = Task {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if !Task.isCancelled {
+                    withAnimation { showControls = false }
+                }
+            }
+        }
+    }
+
+    private func turnPage(_ delta: Int, total: Int) {
+        let next = page + delta
+        if next < 0 {
+            if index > 0 { go(index - 1, toLastPage: true) }
+        } else if next >= total {
+            if index < chapters.count - 1 { go(index + 1) }
+        } else {
+            page = next
+        }
+    }
+
+    private func go(_ newIndex: Int, toLastPage: Bool = false) {
         guard chapters.indices.contains(newIndex) else { return }
         index = newIndex
+        page = 0
+        pendingLastPage = toLastPage
         Task { await load() }
     }
 
