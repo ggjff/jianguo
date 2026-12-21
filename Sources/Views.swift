@@ -551,6 +551,14 @@ struct ReaderView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { location in
+                if showControls {
+                    let inBack = location.x < 90 && location.y < 110
+                    let inTools = location.x > geo.size.width - 220
+                        && location.y > geo.size.height - 110
+                    if inBack || inTools { return }
+                    toggleControls()
+                    return
+                }
                 // 九宫格：左上/左中上一页，右上/右中/下部下一页，上中/正中呼出工具栏
                 let col = location.x < geo.size.width / 3 ? 0 : (location.x > geo.size.width * 2 / 3 ? 2 : 1)
                 let row = location.y < geo.size.height / 3 ? 0 : (location.y > geo.size.height * 2 / 3 ? 2 : 1)
@@ -576,7 +584,7 @@ struct ReaderView: View {
         }
         .navigationTitle(chapter?.title ?? book.name)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden(!showControls)
         .toolbar(.hidden, for: .tabBar)
         .overlay(alignment: .top) {
@@ -605,14 +613,8 @@ struct ReaderView: View {
         }
         .overlay(alignment: .bottomTrailing) {
             if showControls {
-                HStack(spacing: 20) {
-                    Button { go(index - 1) } label: { Image(systemName: "chevron.left") }
-                        .disabled(index <= 0)
-                    Button { showSpacing = true } label: {
-                        Image(systemName: "textformat.size")
-                    }
-                    Button { go(index + 1) } label: { Image(systemName: "chevron.right") }
-                        .disabled(index >= chapters.count - 1)
+                Button { showSpacing = true } label: {
+                    Image(systemName: "textformat.size")
                 }
                 .font(.title3)
                 .padding(.horizontal, 18)
