@@ -892,11 +892,8 @@ struct PageCurlView: UIViewControllerRepresentable {
         let tap = UITapGestureRecognizer(
             target: context.coordinator,
             action: #selector(Coordinator.handleTap(_:)))
-        tap.cancelsTouchesInView = false
+        tap.cancelsTouchesInView = true
         tap.delegate = context.coordinator
-        for recognizer in vc.gestureRecognizers {
-            tap.require(toFail: recognizer)
-        }
         vc.view.addGestureRecognizer(tap)
         return vc
     }
@@ -905,7 +902,14 @@ struct PageCurlView: UIViewControllerRepresentable {
         context.coordinator.parent = self
         // 呼出状态禁用卷页手势，让右滑返回和按钮可用
         for recognizer in vc.gestureRecognizers {
-            recognizer.isEnabled = !controlsShown
+            // pageCurl 自带点按翻页手势（左右点按翻页），必须禁用，
+            // 点按分区由我们自己的手势处理；只保留拖拽卷页
+            if recognizer is UITapGestureRecognizer {
+                recognizer.isEnabled = false
+            } else {
+                recognizer.isEnabled = !controlsShown
+                recognizer.delegate = context.coordinator
+            }
         }
         vc.navigationController?.interactivePopGestureRecognizer?.isEnabled = true
         vc.navigationController?.interactivePopGestureRecognizer?.delegate = nil
@@ -932,6 +936,22 @@ struct PageCurlView: UIViewControllerRepresentable {
 
         @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
             parent.onTap?(recognizer.location(in: recognizer.view))
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer)
+            -> Bool { true }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer)
+            -> Bool {
+            if gestureRecognizer is UITapGestureRecognizer { return true }
+            guard let view = gestureRecognizer.view else { return true }
+            let location = gestureRecognizer.location(in: view)
+            let inCenter = location.x > view.bounds.width * 0.3
+                && location.x < view.bounds.width * 0.7
+                && location.y > view.bounds.height * 0.25
+                && location.y < view.bounds.height * 0.75
+            return !inCenter
         }
 
         func makePage(_ index: Int) -> UIViewController {
