@@ -2,7 +2,7 @@
   "name": "简果",
   "identifier": "com.ggjff.jianguo.source",
   "sourceURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/apps.json",
-  "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+  "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.1",
   "website": "https://github.com/ggjff/jianguo",
   "apps": [
     {
@@ -11,14 +11,23 @@
       "developerName": "ggjff",
       "subtitle": "纯小说阅读",
       "localizedDescription": "首版：榜单、分类、搜索、详情目录、阅读器、本地书架",
-      "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+      "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.1",
       "tintColor": "#FF4060",
-      "version": "0.1.0",
-      "buildVersion": "0",
-      "versionDate": "2026-12-21T00:00:00Z",
-      "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.0/Jianguo.ipa",
-      "size": 0,
-      "versions": []
+      "version": "0.1.1",
+      "buildVersion": "1",
+      "versionDate": "2026-12-21T08:34:19Z",
+      "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.1/Jianguo.ipa",
+      "size": 3429948,
+      "versions": [
+        {
+          "version": "0.1.1",
+          "buildVersion": "1",
+          "date": "2026-12-21T08:34:19Z",
+          "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.1/Jianguo.ipa",
+          "size": 3429948,
+          "localizedDescription": "- 首版：榜单、分类、搜索、详情目录、阅读器（字号/主题/进度）、本地书架\n- 图标用旧版红果图标，支持深色模式"
+        }
+      ]
     }
   ]
 }
