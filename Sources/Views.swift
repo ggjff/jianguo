@@ -497,14 +497,15 @@ struct ReaderView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let pageTexts = pages(width: geo.size.width, height: geo.size.height)
+            let fixedSize = UIScreen.main.bounds.size
+            let pageTexts = pages(width: fixedSize.width, height: fixedSize.height)
             let prevTexts = neighborParagraphs[index - 1].map {
                 pages(paragraphs: $0, title: chapters[index - 1].title,
-                      width: geo.size.width, height: geo.size.height)
+                      width: fixedSize.width, height: fixedSize.height)
             } ?? []
             let nextTexts = neighborParagraphs[index + 1].map {
                 pages(paragraphs: $0, title: chapters[index + 1].title,
-                      width: geo.size.width, height: geo.size.height)
+                      width: fixedSize.width, height: fixedSize.height)
             } ?? []
             let allTexts = prevTexts + pageTexts + nextTexts
             let globalPage = Binding(
@@ -604,6 +605,7 @@ struct ReaderView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden(!showControls)
+        .ignoresSafeArea()
         .toolbar(.hidden, for: .tabBar)
         .overlay(alignment: .bottomLeading) {
             if !showControls {
@@ -628,7 +630,7 @@ struct ReaderView: View {
                 .padding(.vertical, 2)
                 .background(.ultraThinMaterial, in: Capsule())
                 .padding(.leading, 16)
-                .padding(.top, 8)
+                .padding(.top, 54)
                 .transition(.opacity)
             }
         }
