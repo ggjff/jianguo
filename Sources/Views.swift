@@ -708,6 +708,7 @@ struct ReaderView: View {
     }
 
     @State private var currentPageCount = 1
+    @State private var lastToggleAt = Date.distantPast
 
     private var isBookmarked: Bool {
         BookmarkStore.list(book.id).contains {
@@ -721,6 +722,7 @@ struct ReaderView: View {
     }
 
     private func handleTap(_ location: CGPoint, size: CGSize, total: Int) {
+        if Date().timeIntervalSince(lastToggleAt) < 0.4 { return }
         if showControls {
             let inBack = location.x < 90 && location.y < 110
             let inTools = location.x > size.width - 220
@@ -729,6 +731,12 @@ struct ReaderView: View {
             let inSlider = location.y > size.height - 165
                 && location.y < size.height - 75
             if inBack || inTools || inSlider { return }
+            toggleControls()
+            return
+        }
+        // 中央呼出区优先判定，绝不翻页
+        if location.x > size.width * 0.3, location.x < size.width * 0.7,
+           location.y > size.height * 0.25, location.y < size.height * 0.75 {
             toggleControls()
             return
         }
@@ -886,6 +894,9 @@ struct PageCurlView: UIViewControllerRepresentable {
             action: #selector(Coordinator.handleTap(_:)))
         tap.cancelsTouchesInView = false
         tap.delegate = context.coordinator
+        for recognizer in vc.gestureRecognizers {
+            tap.require(toFail: recognizer)
+        }
         vc.view.addGestureRecognizer(tap)
         return vc
     }
