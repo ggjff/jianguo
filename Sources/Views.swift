@@ -875,6 +875,11 @@ struct PageCurlView: UIViewControllerRepresentable {
         tap.cancelsTouchesInView = true
         tap.delegate = context.coordinator
         vc.view.addGestureRecognizer(tap)
+        for recognizer in vc.gestureRecognizers
+        where recognizer is UITapGestureRecognizer {
+            recognizer.isEnabled = false
+        }
+        context.coordinator.lastCount = pageTexts.count
         return vc
     }
 
@@ -894,6 +899,13 @@ struct PageCurlView: UIViewControllerRepresentable {
         vc.navigationController?.interactivePopGestureRecognizer?.isEnabled = true
         vc.navigationController?.interactivePopGestureRecognizer?.delegate = nil
         let target = min(page, max(0, pageTexts.count - 1))
+        if context.coordinator.lastCount != pageTexts.count {
+            context.coordinator.lastCount = pageTexts.count
+            context.coordinator.current = target
+            vc.setViewControllers([context.coordinator.makePage(target)],
+                                  direction: .forward, animated: false)
+            return
+        }
         guard target != context.coordinator.current,
               !context.coordinator.animating else { return }
         let direction: UIPageViewController.NavigationDirection =
@@ -912,6 +924,7 @@ struct PageCurlView: UIViewControllerRepresentable {
         var parent: PageCurlView
         var current = 0
         var animating = false
+        var lastCount = -1
         init(_ parent: PageCurlView) { self.parent = parent }
 
         @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
