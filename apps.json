@@ -2,7 +2,7 @@
   "name": "简果",
   "identifier": "com.ggjff.jianguo.source",
   "sourceURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/apps.json",
-  "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.22",
+  "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.24",
   "website": "https://github.com/ggjff/jianguo",
   "apps": [
     {
@@ -11,14 +11,22 @@
       "developerName": "ggjff",
       "subtitle": "纯小说阅读",
       "localizedDescription": "首版：榜单、分类、搜索、详情目录、阅读器、本地书架",
-      "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.22",
+      "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.24",
       "tintColor": "#FF4060",
-      "version": "0.1.22",
-      "buildVersion": "22",
-      "versionDate": "2026-12-21T14:37:48Z",
-      "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.22/Jianguo.ipa",
-      "size": 444277,
+      "version": "0.1.24",
+      "buildVersion": "24",
+      "versionDate": "2026-12-21T14:59:28Z",
+      "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.24/Jianguo.ipa",
+      "size": 444552,
       "versions": [
+        {
+          "version": "0.1.24",
+          "buildVersion": "24",
+          "date": "2026-12-21T14:59:28Z",
+          "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.24/Jianguo.ipa",
+          "size": 444552,
+          "localizedDescription": "- 修跨章后呼出菜单假翻页：章节预载页数变化时无动画同步页码；卷页自带点按手势在创建时即禁用"
+        },
         {
           "version": "0.1.22",
           "buildVersion": "22",
@@ -90,14 +98,6 @@
           "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.4/Jianguo.ipa",
           "size": 3437487,
           "localizedDescription": "- 阅读器改为左右翻页：点按屏幕左/右侧或左右滑动翻页，翻到头自动进上一章/下一章\n- 阅读自动沉浸：默认隐藏导航栏、状态栏和底部工具栏，点按屏幕中间呼出，3 秒后自动隐藏\n- 修复 CI 双池回写源并发冲突"
-        },
-        {
-          "version": "0.1.1",
-          "buildVersion": "1",
-          "date": "2026-12-21T08:34:19Z",
-          "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.1/Jianguo.ipa",
-          "size": 3429948,
-          "localizedDescription": "- 首版：榜单、分类、搜索、详情目录、阅读器（字号/主题/进度）、本地书架\n- 图标用旧版红果图标，支持深色模式"
         }
       ]
     }
