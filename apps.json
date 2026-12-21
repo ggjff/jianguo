@@ -2,7 +2,7 @@
   "name": "简果",
   "identifier": "com.ggjff.jianguo.source",
   "sourceURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/apps.json",
-  "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.11",
+  "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.13",
   "website": "https://github.com/ggjff/jianguo",
   "apps": [
     {
@@ -11,14 +11,22 @@
       "developerName": "ggjff",
       "subtitle": "纯小说阅读",
       "localizedDescription": "首版：榜单、分类、搜索、详情目录、阅读器、本地书架",
-      "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.11",
+      "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.13",
       "tintColor": "#FF4060",
-      "version": "0.1.11",
-      "buildVersion": "11",
-      "versionDate": "2026-12-21T10:32:43Z",
-      "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.11/Jianguo.ipa",
-      "size": 419850,
+      "version": "0.1.13",
+      "buildVersion": "13",
+      "versionDate": "2026-12-21T10:43:42Z",
+      "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.13/Jianguo.ipa",
+      "size": 443458,
       "versions": [
+        {
+          "version": "0.1.13",
+          "buildVersion": "13",
+          "date": "2026-12-21T10:43:42Z",
+          "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.13/Jianguo.ipa",
+          "size": 443458,
+          "localizedDescription": "- 修复阅读页呼出状态下右滑返回失效、返回按钮点按误触上一页\n- 右下角悬浮气泡只留 Aa 设置按钮，去掉左右翻章按钮\n- 呼出状态下点按任意空白处回到沉浸（不再翻页）\n- 阅读页内目录（右下胶囊目录按钮，自动定位当前章）\n- 翻页方式可切换：仿真/平移/滚动（阅读设置面板）\n- 阅读设置新增页边距、亮度滑杆\n- 书签：右下胶囊添加/取消，目录面板书签页跳转\n- 呼出状态底部加本章进度条，可拖动跳页"
+        },
         {
           "version": "0.1.11",
           "buildVersion": "11",
