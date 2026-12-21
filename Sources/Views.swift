@@ -562,7 +562,12 @@ struct ReaderView: View {
                                      fontSize: fontSize,
                                      lineSpacing: fontSize * lineSpacingFactor,
                                      foreground: UIColor(theme.foreground),
-                                     background: UIColor(theme.background))
+                                     background: UIColor(theme.background),
+                                     controlsShown: showControls,
+                                     onTap: { location in
+                                         handleTap(location, size: geo.size,
+                                                   total: pageTexts.count)
+                                     })
                             .id(index)
                     }
                     if !showControls {
@@ -582,25 +587,8 @@ struct ReaderView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { location in
-                if showControls {
-                    let inBack = location.x < 90 && location.y < 110
-                    let inTools = location.x > geo.size.width - 220
-                        && location.y > geo.size.height - 110
-                    if inBack || inTools { return }
-                    toggleControls()
-                    return
-                }
-                // 九宫格：左上/左中上一页，右上/右中/下部下一页，上中/正中呼出工具栏
-                let col = location.x < geo.size.width / 3 ? 0 : (location.x > geo.size.width * 2 / 3 ? 2 : 1)
-                let row = location.y < geo.size.height / 3 ? 0 : (location.y > geo.size.height * 2 / 3 ? 2 : 1)
-                if row == 2 {
-                    turnPage(1, total: pageTexts.count)
-                } else if col == 0 {
-                    turnPage(-1, total: pageTexts.count)
-                } else if col == 2 {
-                    turnPage(1, total: pageTexts.count)
-                } else {
-                    toggleControls()
+                if pageModeRaw != 0 {
+                    handleTap(location, size: geo.size, total: pageTexts.count)
                 }
             }
             .onChange(of: loading) { _, isLoading in
@@ -632,10 +620,12 @@ struct ReaderView: View {
             if showControls {
                 Button { dismiss() } label: {
                     Image(systemName: "chevron.left")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .font(.title3)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
                 .background(.ultraThinMaterial, in: Capsule())
                 .padding(.leading, 16)
                 .padding(.top, 8)
@@ -728,6 +718,30 @@ struct ReaderView: View {
     private func toggleBookmark() {
         BookmarkStore.toggle(bookId: book.id, chapterIndex: index,
                              chapterTitle: chapter?.title ?? "", pageIndex: page)
+    }
+
+    private func handleTap(_ location: CGPoint, size: CGSize, total: Int) {
+        if showControls {
+            let inBack = location.x < 90 && location.y < 110
+            let inTools = location.x > size.width - 220
+                && location.y > size.height - 110
+            if inBack || inTools { return }
+            toggleControls()
+            return
+        }
+        let col = location.x < size.width / 3 ? 0
+            : (location.x > size.width * 2 / 3 ? 2 : 1)
+        let row = location.y < size.height / 3 ? 0
+            : (location.y > size.height * 2 / 3 ? 2 : 1)
+        if row == 2 {
+            turnPage(1, total: total)
+        } else if col == 0 {
+            turnPage(-1, total: total)
+        } else if col == 2 {
+            turnPage(1, total: total)
+        } else {
+            toggleControls()
+        }
     }
 
     private func toggleControls() {
@@ -849,6 +863,8 @@ struct PageCurlView: UIViewControllerRepresentable {
     let lineSpacing: Double
     let foreground: UIColor
     let background: UIColor
+    var controlsShown = false
+    var onTap: ((CGPoint) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -862,11 +878,23 @@ struct PageCurlView: UIViewControllerRepresentable {
         vc.setViewControllers([context.coordinator.makePage(start)],
                               direction: .forward, animated: false)
         context.coordinator.current = start
+        let tap = UITapGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleTap(_:)))
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        vc.view.addGestureRecognizer(tap)
         return vc
     }
 
     func updateUIViewController(_ vc: UIPageViewController, context: Context) {
         context.coordinator.parent = self
+        // 呼出状态禁用卷页手势，让右滑返回和按钮可用
+        for recognizer in vc.gestureRecognizers {
+            recognizer.isEnabled = !controlsShown
+        }
+        vc.navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+        vc.navigationController?.interactivePopGestureRecognizer?.delegate = nil
         let target = min(page, max(0, pageTexts.count - 1))
         guard target != context.coordinator.current,
               !context.coordinator.animating else { return }
