@@ -2,7 +2,7 @@
   "name": "简果",
   "identifier": "com.ggjff.jianguo.source",
   "sourceURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/apps.json",
-  "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.18",
+  "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.20",
   "website": "https://github.com/ggjff/jianguo",
   "apps": [
     {
@@ -11,14 +11,22 @@
       "developerName": "ggjff",
       "subtitle": "纯小说阅读",
       "localizedDescription": "首版：榜单、分类、搜索、详情目录、阅读器、本地书架",
-      "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.18",
+      "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.20",
       "tintColor": "#FF4060",
-      "version": "0.1.18",
-      "buildVersion": "18",
-      "versionDate": "2026-12-21T11:54:47Z",
-      "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.18/Jianguo.ipa",
-      "size": 446453,
+      "version": "0.1.20",
+      "buildVersion": "20",
+      "versionDate": "2026-12-21T14:14:04Z",
+      "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.20/Jianguo.ipa",
+      "size": 446730,
       "versions": [
+        {
+          "version": "0.1.20",
+          "buildVersion": "20",
+          "date": "2026-12-21T14:14:04Z",
+          "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.20/Jianguo.ipa",
+          "size": 446730,
+          "localizedDescription": "- 修中央区呼出误翻页：禁用 pageCurl 自带的点按翻页手势，点按分区只走自己的手势，拖拽卷页保留"
+        },
         {
           "version": "0.1.18",
           "buildVersion": "18",
