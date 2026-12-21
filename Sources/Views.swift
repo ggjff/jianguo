@@ -1,0 +1,441 @@
+import SwiftUI
+
+let rankTypes: [(Int, String)] = [
+    (101, "推荐"), (100, "完本"), (200, "巅峰"), (104, "口碑"),
+    (111, "阅读"), (115, "高分"), (109, "追更"), (103, "热搜"), (146, "人气")
+]
+
+let categories: [(Int, String)] = [
+    (7,"玄幻"),(1,"都市"),(12,"历史"),(19,"系统"),(751,"悬疑灵异"),(1092,"科幻"),
+    (517,"修仙"),(37,"穿越"),(36,"重生"),(68,"末世"),(6,"奇幻"),(9,"仙侠"),
+    (16,"武侠"),(127,"职场"),(52,"科技"),(257,"玄幻脑洞"),(262,"都市脑洞"),(383,"九叔"),
+    (1219,"恐怖惊悚"),(81,"盗墓"),(746,"游戏体育"),(39,"二次元"),(538,"同人"),(1021,"都市爱情")
+]
+
+struct BookRow: View {
+    let book: Book
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            AsyncImage(url: URL(string: book.cover)) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    ZStack {
+                        Color.secondary.opacity(0.15)
+                        Image(systemName: "book.closed").foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(width: 56, height: 76)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(book.name).font(.headline).lineLimit(1)
+                Text(book.author).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 6) {
+                    if !book.category.isEmpty { Text(book.category) }
+                    Text(book.statusText)
+                    if !book.wordText.isEmpty { Text(book.wordText) }
+                    if let s = Double(book.score), s > 0 { Text(String(format: "%.1f分", s)) }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+                if !book.abstract.isEmpty {
+                    Text(book.abstract).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+struct BookListView: View {
+    let title: String
+    let loader: (Int) async throws -> [Book]
+    @State private var books: [Book] = []
+    @State private var loading = false
+    @State private var errorText: String?
+    @State private var ended = false
+
+    var body: some View {
+        Group {
+            if books.isEmpty && loading {
+                ProgressView()
+            } else if books.isEmpty, let errorText = errorText {
+                VStack(spacing: 12) {
+                    Text(errorText).foregroundStyle(.secondary)
+                    Button("重试") { Task { await load(reset: true) } }
+                }
+            } else {
+                List {
+                    ForEach(books) { book in
+                        NavigationLink(value: book) { BookRow(book: book) }
+                    }
+                    if !ended {
+                        HStack { Spacer(); ProgressView(); Spacer() }
+                            .onAppear { Task { await load(reset: false) } }
+                    }
+                }
+                .listStyle(.plain)
+            }
+        }
+        .navigationTitle(title)
+        .navigationDestination(for: Book.self) { BookDetailView(book: $0) }
+        .task { if books.isEmpty { await load(reset: true) } }
+        .refreshable { await load(reset: true) }
+    }
+
+    private func load(reset: Bool) async {
+        if loading { return }
+        loading = true
+        defer { loading = false }
+        do {
+            let offset = reset ? 0 : books.count
+            let page = try await loader(offset)
+            if reset {
+                books = page
+            } else {
+                let ids = Set(books.map { $0.id })
+                books += page.filter { !ids.contains($0.id) }
+            }
+            ended = page.isEmpty
+            errorText = nil
+        } catch {
+            if books.isEmpty { errorText = error.localizedDescription }
+        }
+    }
+}
+
+struct HomeView: View {
+    @State private var rankIndex = 0
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(rankTypes.enumerated()), id: \.offset) { i, rank in
+                        Button(rank.1 + "榜") { rankIndex = i }
+                            .font(.subheadline)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(rankIndex == i ? Color.accentColor : Color.secondary.opacity(0.15))
+                            .foregroundStyle(rankIndex == i ? Color.white : Color.primary)
+                            .clipShape(Capsule())
+                    }
+                    NavigationLink("分类") { CategoryGridView() }
+                        .font(.subheadline)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Color.secondary.opacity(0.15))
+                        .foregroundStyle(Color.primary)
+                        .clipShape(Capsule())
+                }
+                .padding(.horizontal).padding(.vertical, 8)
+            }
+            BookListView(title: "简果", loader: { offset in
+                try await APIClient.shared.rankList(algoType: rankTypes[rankIndex].0, offset: offset)
+            })
+            .id(rankIndex)
+        }
+        .navigationTitle("简果")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct CategoryGridView: View {
+    private let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 12) {
+                ForEach(categories, id: \.0) { cat in
+                    NavigationLink(cat.1) {
+                        BookListView(title: cat.1, loader: { offset in
+                            try await APIClient.shared.categoryList(categoryId: cat.0, offset: offset)
+                        })
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(Color.secondary.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .foregroundStyle(Color.primary)
+                }
+            }
+            .padding()
+        }
+        .navigationTitle("分类")
+    }
+}
+
+struct SearchView: View {
+    @State private var query = ""
+    @State private var submitted = ""
+    var body: some View {
+        Group {
+            if submitted.isEmpty {
+                ContentUnavailableView("搜索小说", systemImage: "magnifyingglass",
+                                       description: Text("输入书名或作者"))
+            } else {
+                BookListView(title: "搜索", loader: { offset in
+                    try await APIClient.shared.search(submitted, offset: offset)
+                })
+                .id(submitted)
+            }
+        }
+        .navigationTitle("搜索")
+        .searchable(text: $query, prompt: "书名 / 作者")
+        .onSubmit(of: .search) { submitted = query.trimmingCharacters(in: .whitespaces) }
+    }
+}
+
+struct ShelfView: View {
+    @EnvironmentObject private var shelf: ShelfStore
+    var body: some View {
+        Group {
+            if shelf.entries.isEmpty {
+                ContentUnavailableView("书架是空的", systemImage: "bookmark",
+                                       description: Text("在书城或搜索里找书，加入书架"))
+            } else {
+                List {
+                    ForEach(shelf.entries) { entry in
+                        NavigationLink(value: entry.book) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                BookRow(book: entry.book)
+                                if !entry.chapterTitle.isEmpty {
+                                    Text("读到：\(entry.chapterTitle)")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .onDelete { offsets in
+                        for i in offsets { shelf.remove(shelf.entries[i].book.id) }
+                    }
+                }
+                .listStyle(.plain)
+            }
+        }
+        .navigationTitle("书架")
+        .navigationDestination(for: Book.self) { BookDetailView(book: $0) }
+    }
+}
+
+struct BookDetailView: View {
+    @EnvironmentObject private var shelf: ShelfStore
+    let book: Book
+    @State private var detail: Book?
+    @State private var chapters: [Chapter] = []
+    @State private var loading = true
+    @State private var errorText: String?
+    @State private var showAllChapters = false
+
+    private var shown: Book { detail ?? book }
+    private var startIndex: Int { shelf.entry(book.id)?.chapterIndex ?? 0 }
+
+    var body: some View {
+        List {
+            Section {
+                BookRow(book: shown)
+                if !shown.abstract.isEmpty {
+                    Text(shown.abstract).font(.subheadline)
+                }
+                if !shown.lastChapterTitle.isEmpty {
+                    Text("最新：\(shown.lastChapterTitle)")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                HStack(spacing: 12) {
+                    if !chapters.isEmpty {
+                        NavigationLink {
+                            ReaderView(book: shown, chapters: chapters,
+                                       startIndex: min(startIndex, chapters.count - 1))
+                        } label: {
+                            Text(startIndex > 0 ? "继续阅读" : "开始阅读")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    Button(shelf.contains(book.id) ? "已在书架" : "加入书架") {
+                        if shelf.contains(book.id) {
+                            shelf.remove(book.id)
+                        } else {
+                            shelf.add(shown)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            Section("目录\(chapters.isEmpty ? "" : "（\(chapters.count)章）")") {
+                if loading {
+                    HStack { Spacer(); ProgressView(); Spacer() }
+                } else if let errorText = errorText {
+                    VStack(spacing: 8) {
+                        Text(errorText).foregroundStyle(.secondary)
+                        Button("重试") { Task { await load() } }
+                    }
+                } else {
+                    let list = showAllChapters ? chapters : Array(chapters.prefix(50))
+                    ForEach(Array(list.enumerated()), id: \.element.id) { i, chapter in
+                        NavigationLink {
+                            ReaderView(book: shown, chapters: chapters, startIndex: i)
+                        } label: {
+                            HStack {
+                                Text(chapter.title).lineLimit(1)
+                                Spacer()
+                                if chapter.wordNumber > 0 {
+                                    Text("\(chapter.wordNumber)字")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    if !showAllChapters && chapters.count > 50 {
+                        Button("显示全部 \(chapters.count) 章") { showAllChapters = true }
+                    }
+                }
+            }
+        }
+        .navigationTitle(shown.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+    }
+
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        do {
+            let result = try await APIClient.shared.directory(bookId: book.id)
+            if let b = result.book, !b.name.isEmpty {
+                var merged = b
+                if merged.cover.isEmpty { merged.cover = book.cover }
+                if merged.abstract.isEmpty { merged.abstract = book.abstract }
+                detail = merged
+            }
+            chapters = result.chapters
+            errorText = nil
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+}
+
+enum ReaderTheme: Int, CaseIterable {
+    case white, sepia, dark
+    var name: String {
+        switch self { case .white: return "白色"; case .sepia: return "护眼"; case .dark: return "夜间" }
+    }
+    var background: Color {
+        switch self {
+        case .white: return Color.white
+        case .sepia: return Color(red: 0.96, green: 0.91, blue: 0.82)
+        case .dark: return Color.black
+        }
+    }
+    var foreground: Color {
+        switch self {
+        case .white: return Color.black
+        case .sepia: return Color(red: 0.25, green: 0.2, blue: 0.15)
+        case .dark: return Color(red: 0.85, green: 0.85, blue: 0.85)
+        }
+    }
+}
+
+struct ReaderView: View {
+    @EnvironmentObject private var shelf: ShelfStore
+    let book: Book
+    let chapters: [Chapter]
+    @State private var index: Int
+    @State private var paragraphs: [String] = []
+    @State private var loading = true
+    @State private var errorText: String?
+    @State private var showControls = false
+    @AppStorage("readerFontSize") private var fontSize: Double = 19
+    @AppStorage("readerTheme") private var themeRaw: Int = 0
+
+    init(book: Book, chapters: [Chapter], startIndex: Int) {
+        self.book = book
+        self.chapters = chapters
+        _index = State(initialValue: startIndex)
+    }
+
+    private var theme: ReaderTheme { ReaderTheme(rawValue: themeRaw) ?? .white }
+    private var chapter: Chapter? { chapters.indices.contains(index) ? chapters[index] : nil }
+
+    var body: some View {
+        ZStack {
+            theme.background.ignoresSafeArea()
+            if loading {
+                ProgressView()
+            } else if let errorText = errorText {
+                VStack(spacing: 12) {
+                    Text(errorText).foregroundStyle(theme.foreground)
+                    Button("重试") { Task { await load() } }
+                }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(chapter?.title ?? "")
+                            .font(.title3).bold()
+                            .foregroundStyle(theme.foreground)
+                        ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, p in
+                            Text(p)
+                                .font(.system(size: fontSize))
+                                .lineSpacing(fontSize * 0.45)
+                                .foregroundStyle(theme.foreground)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        HStack {
+                            Button("上一章") { go(index - 1) }
+                                .disabled(index <= 0)
+                            Spacer()
+                            Button("下一章") { go(index + 1) }
+                                .disabled(index >= chapters.count - 1)
+                        }
+                        .padding(.top, 24)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 16)
+                }
+                .id(index)
+            }
+        }
+        .navigationTitle(chapter?.title ?? book.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button { go(index - 1) } label: { Image(systemName: "chevron.left") }
+                    .disabled(index <= 0)
+                Spacer()
+                Menu {
+                    Picker("主题", selection: $themeRaw) {
+                        ForEach(ReaderTheme.allCases, id: \.rawValue) { t in
+                            Text(t.name).tag(t.rawValue)
+                        }
+                    }
+                    Button("字号减小") { fontSize = max(14, fontSize - 1) }
+                    Button("字号增大") { fontSize = min(28, fontSize + 1) }
+                } label: {
+                    Image(systemName: "textformat.size")
+                }
+                Spacer()
+                Button { go(index + 1) } label: { Image(systemName: "chevron.right") }
+                    .disabled(index >= chapters.count - 1)
+            }
+        }
+        .task { await load() }
+    }
+
+    private func go(_ newIndex: Int) {
+        guard chapters.indices.contains(newIndex) else { return }
+        index = newIndex
+        Task { await load() }
+    }
+
+    private func load() async {
+        guard let chapter = chapter else { return }
+        loading = true
+        errorText = nil
+        defer { loading = false }
+        do {
+            paragraphs = try await APIClient.shared.chapterContent(itemId: chapter.id)
+            shelf.updateProgress(book: book, chapterIndex: index, chapterTitle: chapter.title)
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+}
