@@ -725,7 +725,10 @@ struct ReaderView: View {
             let inBack = location.x < 90 && location.y < 110
             let inTools = location.x > size.width - 220
                 && location.y > size.height - 110
-            if inBack || inTools { return }
+            // 进度条在底部胶囊上方一整条，点它跳页不要误触沉浸
+            let inSlider = location.y > size.height - 165
+                && location.y < size.height - 75
+            if inBack || inTools || inSlider { return }
             toggleControls()
             return
         }
@@ -909,11 +912,16 @@ struct PageCurlView: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, UIPageViewControllerDataSource,
-                             UIPageViewControllerDelegate {
+                             UIPageViewControllerDelegate,
+                             UIGestureRecognizerDelegate {
         var parent: PageCurlView
         var current = 0
         var animating = false
         init(_ parent: PageCurlView) { self.parent = parent }
+
+        @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
+            parent.onTap?(recognizer.location(in: recognizer.view))
+        }
 
         func makePage(_ index: Int) -> UIViewController {
             let vc = UIViewController()
