@@ -248,7 +248,7 @@ struct ShelfView: View {
             } else {
                 List {
                     ForEach(shelf.entries) { entry in
-                        NavigationLink(value: entry.book) {
+                        NavigationLink { ShelfReaderView(entry: entry) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 BookRow(book: entry.book)
                                 if !entry.chapterTitle.isEmpty {
@@ -273,7 +273,35 @@ struct ShelfView: View {
                 }
             }
         }
-        .navigationDestination(for: Book.self) { BookDetailView(book: $0) }
+    }
+}
+
+/// 书架点开：拉目录后直达上次阅读的章节页
+struct ShelfReaderView: View {
+    let entry: ShelfEntry
+    @State private var chapters: [Chapter] = []
+    @State private var errorText: String?
+    var body: some View {
+        Group {
+            if !chapters.isEmpty {
+                ReaderView(book: entry.book, chapters: chapters,
+                           startIndex: min(entry.chapterIndex, chapters.count - 1),
+                           startPage: entry.pageIndex ?? 0)
+            } else if let errorText {
+                ContentUnavailableView("加载失败", systemImage: "exclamationmark.triangle",
+                                       description: Text(errorText))
+            } else {
+                ProgressView()
+            }
+        }
+        .task {
+            do {
+                chapters = try await APIClient.shared.directory(bookId: entry.book.id).chapters
+                if chapters.isEmpty { errorText = "目录为空" }
+            } catch {
+                errorText = error.localizedDescription
+            }
+        }
     }
 }
 
@@ -404,6 +432,7 @@ struct ReaderView: View {
     let chapters: [Chapter]
     @State private var index: Int
     @State private var paragraphs: [String] = []
+    @State private var neighborParagraphs: [Int: [String]] = [:]
     @State private var loading = true
     @State private var errorText: String?
     @State private var showControls = false
@@ -411,15 +440,18 @@ struct ReaderView: View {
     @State private var pendingLastPage = false
     @State private var pageDirection = 1
     @State private var hideTask: Task<Void, Never>?
+    @State private var showSpacing = false
+    @Environment(\.dismiss) private var dismiss
     @AppStorage("readerFontSize") private var fontSize: Double = 19
     @AppStorage("readerTheme") private var themeRaw: Int = 0
     @AppStorage("readerLineSpacing") private var lineSpacingFactor: Double = 0.45
     @AppStorage("readerParagraphSpacing") private var paragraphSpacingLines: Double = 1
 
-    init(book: Book, chapters: [Chapter], startIndex: Int) {
+    init(book: Book, chapters: [Chapter], startIndex: Int, startPage: Int = 0) {
         self.book = book
         self.chapters = chapters
         _index = State(initialValue: startIndex)
+        _page = State(initialValue: startPage)
     }
 
     private var theme: ReaderTheme { ReaderTheme(rawValue: themeRaw) ?? .white }
@@ -427,11 +459,16 @@ struct ReaderView: View {
 
     // 按字号和可用区域估算分页（中文按全角字宽）
     private func pages(width: CGFloat, height: CGFloat) -> [String] {
+        pages(paragraphs: paragraphs, title: chapter?.title, width: width, height: height)
+    }
+
+    private func pages(paragraphs: [String], title: String?,
+                       width: CGFloat, height: CGFloat) -> [String] {
         let charsPerLine = max(8, Int((width - 40) / fontSize))
         let lineHeight = fontSize * (1.2 + lineSpacingFactor)
         let linesPerPage = max(6, Int((height - 48) / lineHeight))
         var lines: [String] = []
-        if let title = chapter?.title, !title.isEmpty {
+        if let title, !title.isEmpty {
             lines.append(title)
             lines.append("")
         }
@@ -457,6 +494,30 @@ struct ReaderView: View {
     var body: some View {
         GeometryReader { geo in
             let pageTexts = pages(width: geo.size.width, height: geo.size.height)
+            let prevTexts = neighborParagraphs[index - 1].map {
+                pages(paragraphs: $0, title: chapters[index - 1].title,
+                      width: geo.size.width, height: geo.size.height)
+            } ?? []
+            let nextTexts = neighborParagraphs[index + 1].map {
+                pages(paragraphs: $0, title: chapters[index + 1].title,
+                      width: geo.size.width, height: geo.size.height)
+            } ?? []
+            let allTexts = prevTexts + pageTexts + nextTexts
+            let globalPage = Binding(
+                get: { prevTexts.count + min(page, max(0, pageTexts.count - 1)) },
+                set: { newGlobal in
+                    if newGlobal < prevTexts.count {
+                        index -= 1
+                        page = newGlobal
+                        Task { await load() }
+                    } else if newGlobal >= prevTexts.count + pageTexts.count {
+                        index += 1
+                        page = newGlobal - prevTexts.count - pageTexts.count
+                        Task { await load() }
+                    } else {
+                        page = newGlobal - prevTexts.count
+                    }
+                })
             ZStack {
                 theme.background.ignoresSafeArea()
                 if loading {
@@ -467,22 +528,16 @@ struct ReaderView: View {
                         Button("重试") { Task { await load() } }
                     }
                 } else {
-                    Text(pageTexts[min(page, pageTexts.count - 1)])
-                        .font(.system(size: fontSize))
-                        .lineSpacing(fontSize * lineSpacingFactor)
-                        .foregroundStyle(theme.foreground)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 16)
-                        .id("\(index)-\(page)")
-                        .transition(.asymmetric(
-                            insertion: .move(edge: pageDirection > 0 ? .trailing : .leading),
-                            removal: .move(edge: pageDirection > 0 ? .leading : .trailing)))
+                    PageCurlView(pageTexts: allTexts, page: globalPage,
+                                 fontSize: fontSize,
+                                 lineSpacing: fontSize * lineSpacingFactor,
+                                 foreground: UIColor(theme.foreground),
+                                 background: UIColor(theme.background))
+                        .id(index)
+                    if !showControls {
                     VStack {
                         Spacer()
                         HStack {
-                            Text(chapter?.title ?? "")
-                                .lineLimit(1)
                             Spacer()
                             Text("\(min(page, pageTexts.count - 1) + 1)/\(pageTexts.count)")
                         }
@@ -490,6 +545,7 @@ struct ReaderView: View {
                         .foregroundStyle(theme.foreground.opacity(0.45))
                         .padding(.horizontal, 20)
                         .padding(.bottom, 6)
+                    }
                     }
                 }
             }
@@ -508,16 +564,6 @@ struct ReaderView: View {
                     toggleControls()
                 }
             }
-            .gesture(
-                DragGesture(minimumDistance: 40)
-                    .onEnded { value in
-                        if value.translation.width < -40 {
-                            turnPage(1, total: pageTexts.count)
-                        } else if value.translation.width > 40 {
-                            turnPage(-1, total: pageTexts.count)
-                        }
-                    }
-            )
             .onChange(of: loading) { _, isLoading in
                 if !isLoading && pendingLastPage {
                     page = max(0, pageTexts.count - 1)
@@ -530,37 +576,68 @@ struct ReaderView: View {
         }
         .navigationTitle(chapter?.title ?? book.name)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarHidden(!showControls)
+        .navigationBarHidden(true)
         .statusBarHidden(!showControls)
-        .toolbar(showControls ? .visible : .hidden, for: .bottomBar)
         .toolbar(.hidden, for: .tabBar)
-        .toolbar {
-            ToolbarItemGroup(placement: .bottomBar) {
-                Button { go(index - 1) } label: { Image(systemName: "chevron.left") }
-                    .disabled(index <= 0)
-                Spacer()
-                Menu {
-                    Picker("主题", selection: $themeRaw) {
-                        ForEach(ReaderTheme.allCases, id: \.rawValue) { t in
-                            Text(t.name).tag(t.rawValue)
-                        }
-                    }
-                    Button("字号减小") { fontSize = max(14, fontSize - 1) }
-                    Button("字号增大") { fontSize = min(28, fontSize + 1) }
-                    Button("行距减小") { lineSpacingFactor = max(0.1, lineSpacingFactor - 0.1) }
-                    Button("行距增大") { lineSpacingFactor = min(1.0, lineSpacingFactor + 0.1) }
-                    Button("段距减小") { paragraphSpacingLines = max(0, paragraphSpacingLines - 1) }
-                    Button("段距增大") { paragraphSpacingLines = min(3, paragraphSpacingLines + 1) }
-                } label: {
-                    Image(systemName: "textformat.size")
+        .overlay(alignment: .top) {
+            if !showControls {
+            Text(chapter?.title ?? "")
+                .font(.caption)
+                .foregroundStyle(theme.foreground.opacity(0.5))
+                .lineLimit(1)
+                .padding(.top, 6)
+                .padding(.horizontal, 70)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if showControls {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left")
                 }
-                Spacer()
-                Button { go(index + 1) } label: { Image(systemName: "chevron.right") }
-                    .disabled(index >= chapters.count - 1)
+                .font(.title3)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.leading, 16)
+                .padding(.top, 8)
+                .transition(.opacity)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if showControls {
+                HStack(spacing: 20) {
+                    Button { go(index - 1) } label: { Image(systemName: "chevron.left") }
+                        .disabled(index <= 0)
+                    Button { showSpacing = true } label: {
+                        Image(systemName: "textformat.size")
+                    }
+                    Button { go(index + 1) } label: { Image(systemName: "chevron.right") }
+                        .disabled(index >= chapters.count - 1)
+                }
+                .font(.title3)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.trailing, 16)
+                .padding(.bottom, 28)
+                .transition(.opacity)
             }
         }
         .task { await load() }
+        .onChange(of: page) { _, _ in
+            if let chapter {
+                shelf.updateProgress(book: book, chapterIndex: index,
+                                     chapterTitle: chapter.title, pageIndex: page)
+            }
+        }
         .onDisappear { hideTask?.cancel() }
+        .sheet(isPresented: $showSpacing) {
+            SpacingSettingsView(fontSize: $fontSize, themeRaw: $themeRaw,
+                                lineSpacingFactor: $lineSpacingFactor,
+                                paragraphSpacingLines: $paragraphSpacingLines)
+                .presentationDetents([.height(460)])
+                .presentationDragIndicator(.visible)
+        }
     }
 
     private func toggleControls() {
@@ -568,7 +645,7 @@ struct ReaderView: View {
         hideTask?.cancel()
         if showControls {
             hideTask = Task {
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
                 if !Task.isCancelled {
                     withAnimation { showControls = false }
                 }
@@ -603,7 +680,14 @@ struct ReaderView: View {
         defer { loading = false }
         do {
             paragraphs = try await APIClient.shared.chapterContent(itemId: chapter.id)
-            shelf.updateProgress(book: book, chapterIndex: index, chapterTitle: chapter.title)
+            neighborParagraphs = [:]
+            for neighbor in [index - 1, index + 1] where chapters.indices.contains(neighbor) {
+                if let paras = try? await APIClient.shared.chapterContent(
+                    itemId: chapters[neighbor].id) {
+                    neighborParagraphs[neighbor] = paras
+                }
+            }
+            shelf.updateProgress(book: book, chapterIndex: index, chapterTitle: chapter.title, pageIndex: page)
         } catch {
             errorText = error.localizedDescription
         }
@@ -662,6 +746,167 @@ struct SettingsView: View {
         .onAppear { cacheBytes = ChapterCache.totalBytes() }
         .alert("缓存已清理", isPresented: $showCleared) {
             Button("好", role: .cancel) {}
+        }
+    }
+}
+
+// MARK: - 仿真翻页（系统 pageCurl，跟手卷页，可跨章）
+
+struct PageCurlView: UIViewControllerRepresentable {
+    let pageTexts: [String]
+    @Binding var page: Int
+    let fontSize: Double
+    let lineSpacing: Double
+    let foreground: UIColor
+    let background: UIColor
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIPageViewController {
+        let vc = UIPageViewController(transitionStyle: .pageCurl,
+                                      navigationOrientation: .horizontal)
+        vc.dataSource = context.coordinator
+        vc.delegate = context.coordinator
+        vc.isDoubleSided = false
+        let start = min(page, max(0, pageTexts.count - 1))
+        vc.setViewControllers([context.coordinator.makePage(start)],
+                              direction: .forward, animated: false)
+        context.coordinator.current = start
+        return vc
+    }
+
+    func updateUIViewController(_ vc: UIPageViewController, context: Context) {
+        context.coordinator.parent = self
+        let target = min(page, max(0, pageTexts.count - 1))
+        guard target != context.coordinator.current,
+              !context.coordinator.animating else { return }
+        let direction: UIPageViewController.NavigationDirection =
+            target > context.coordinator.current ? .forward : .reverse
+        context.coordinator.animating = true
+        vc.setViewControllers([context.coordinator.makePage(target)],
+                              direction: direction, animated: true) { _ in
+            context.coordinator.current = target
+            context.coordinator.animating = false
+        }
+    }
+
+    final class Coordinator: NSObject, UIPageViewControllerDataSource,
+                             UIPageViewControllerDelegate {
+        var parent: PageCurlView
+        var current = 0
+        var animating = false
+        init(_ parent: PageCurlView) { self.parent = parent }
+
+        func makePage(_ index: Int) -> UIViewController {
+            let vc = UIViewController()
+            vc.view.backgroundColor = parent.background
+            let label = UILabel()
+            label.numberOfLines = 0
+            label.textColor = parent.foreground
+            let style = NSMutableParagraphStyle()
+            style.lineSpacing = parent.lineSpacing
+            label.attributedText = NSAttributedString(
+                string: parent.pageTexts.indices.contains(index) ? parent.pageTexts[index] : "",
+                attributes: [.font: UIFont.systemFont(ofSize: parent.fontSize),
+                             .paragraphStyle: style])
+            label.translatesAutoresizingMaskIntoConstraints = false
+            vc.view.addSubview(label)
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor, constant: 20),
+                label.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor, constant: -20),
+                label.topAnchor.constraint(equalTo: vc.view.topAnchor, constant: 16),
+            ])
+            vc.view.tag = index
+            return vc
+        }
+
+        func pageViewController(_ pageViewController: UIPageViewController,
+                                viewControllerBefore viewController: UIViewController)
+            -> UIViewController? {
+            let i = viewController.view.tag
+            return i > 0 ? makePage(i - 1) : nil
+        }
+
+        func pageViewController(_ pageViewController: UIPageViewController,
+                                viewControllerAfter viewController: UIViewController)
+            -> UIViewController? {
+            let i = viewController.view.tag
+            return i < parent.pageTexts.count - 1 ? makePage(i + 1) : nil
+        }
+
+        func pageViewController(_ pageViewController: UIPageViewController,
+                                didFinishAnimating finished: Bool,
+                                previousViewControllers: [UIViewController],
+                                transitionCompleted completed: Bool) {
+            guard completed,
+                  let vc = pageViewController.viewControllers?.first else { return }
+            current = vc.view.tag
+            if parent.page != current { parent.page = current }
+        }
+    }
+}
+
+// MARK: - 间距设置面板
+
+struct SpacingSettingsView: View {
+    @Binding var fontSize: Double
+    @Binding var themeRaw: Int
+    @Binding var lineSpacingFactor: Double
+    @Binding var paragraphSpacingLines: Double
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.down")
+                }
+                Spacer()
+                Text("阅读设置").font(.headline)
+                Spacer()
+                Button("重置") {
+                    fontSize = 19
+                    lineSpacingFactor = 0.45
+                    paragraphSpacingLines = 1
+                }
+                .foregroundStyle(.secondary)
+            }
+            .padding()
+            Divider()
+            VStack(alignment: .leading, spacing: 28) {
+                spacingRow(title: "字体大小", value: $fontSize,
+                           range: 14...28, step: 1)
+                spacingRow(title: "行间距", value: $lineSpacingFactor,
+                           range: 0.1...1.0, step: 0.1)
+                spacingRow(title: "段间距", value: $paragraphSpacingLines,
+                           range: 0...3, step: 0.5)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("主题")
+                    Picker("主题", selection: $themeRaw) {
+                        ForEach(ReaderTheme.allCases, id: \.rawValue) { t in
+                            Text(t.name).tag(t.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
+            .padding()
+            Divider()
+            Button("关闭") { dismiss() }
+                .frame(maxWidth: .infinity)
+                .padding()
+        }
+    }
+
+    private func spacingRow(title: String, value: Binding<Double>,
+                            range: ClosedRange<Double>, step: Double) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+            HStack(spacing: 12) {
+                Text("小").foregroundStyle(.secondary)
+                Slider(value: value, in: range, step: step)
+                Text("大").foregroundStyle(.secondary)
+            }
         }
     }
 }

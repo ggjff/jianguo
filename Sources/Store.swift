@@ -5,6 +5,7 @@ struct ShelfEntry: Codable, Identifiable {
     var book: Book
     var chapterIndex: Int
     var chapterTitle: String
+    var pageIndex: Int? = nil
     var updatedAt: Double
     var id: String { book.id }
 }
@@ -37,17 +38,18 @@ final class ShelfStore: ObservableObject {
         save()
     }
 
-    func updateProgress(book: Book, chapterIndex: Int, chapterTitle: String) {
+    func updateProgress(book: Book, chapterIndex: Int, chapterTitle: String, pageIndex: Int = 0) {
         if let i = entries.firstIndex(where: { $0.book.id == book.id }) {
             entries[i].book = book
             entries[i].chapterIndex = chapterIndex
             entries[i].chapterTitle = chapterTitle
+            entries[i].pageIndex = pageIndex
             entries[i].updatedAt = Date().timeIntervalSince1970
             let e = entries.remove(at: i)
             entries.insert(e, at: 0)
         } else {
             entries.insert(ShelfEntry(book: book, chapterIndex: chapterIndex,
-                                      chapterTitle: chapterTitle,
+                                      chapterTitle: chapterTitle, pageIndex: pageIndex,
                                       updatedAt: Date().timeIntervalSince1970), at: 0)
         }
         save()
