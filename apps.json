@@ -2,7 +2,7 @@
   "name": "简果",
   "identifier": "com.ggjff.jianguo.source",
   "sourceURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/apps.json",
-  "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.24",
+  "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.26",
   "website": "https://github.com/ggjff/jianguo",
   "apps": [
     {
@@ -11,14 +11,22 @@
       "developerName": "ggjff",
       "subtitle": "纯小说阅读",
       "localizedDescription": "首版：榜单、分类、搜索、详情目录、阅读器、本地书架",
-      "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.24",
+      "iconURL": "https://raw.githubusercontent.com/ggjff/jianguo/main/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png?v=v0.1.26",
       "tintColor": "#FF4060",
-      "version": "0.1.24",
-      "buildVersion": "24",
-      "versionDate": "2026-12-21T14:59:28Z",
-      "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.24/Jianguo.ipa",
-      "size": 444552,
+      "version": "0.1.26",
+      "buildVersion": "26",
+      "versionDate": "2026-12-21T15:22:25Z",
+      "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.26/Jianguo.ipa",
+      "size": 444670,
       "versions": [
+        {
+          "version": "0.1.26",
+          "buildVersion": "26",
+          "date": "2026-12-21T15:22:25Z",
+          "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.26/Jianguo.ipa",
+          "size": 444670,
+          "localizedDescription": "- 修呼出菜单时页面重新排版：分页尺寸固定为屏幕尺寸，阅读区忽略安全区，状态栏显隐不改变布局"
+        },
         {
           "version": "0.1.24",
           "buildVersion": "24",
@@ -90,14 +98,6 @@
           "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.6/Jianguo.ipa",
           "size": 3464647,
           "localizedDescription": "- 进入阅读页即隐藏底部标签栏（书城/书架/搜索），呼出工具栏时也不显示\n- 阅读器新增行距、段距调节（工具栏字号菜单内），设置自动保存，分页随之重排\n- 阅读翻页加入 iOS 标准滑动转场（下一页从右滑入、上一页从左滑入），工具栏呼出/收起带淡入淡出动画\n- 搜索移到书城右上角按钮，底部搜索标签去掉\n- 书城、书架左上角新增设置按钮：缓存上限（50MB–1GB）、缓存清理、关于；章节正文自动缓存，超限按最久未读清理\n- 搜索历史：搜索页显示最近 20 条，可点选、左滑删除、一键清空；设置里可关显示"
-        },
-        {
-          "version": "0.1.4",
-          "buildVersion": "4",
-          "date": "2026-12-21T09:21:09Z",
-          "downloadURL": "https://github.com/ggjff/jianguo/releases/download/v0.1.4/Jianguo.ipa",
-          "size": 3437487,
-          "localizedDescription": "- 阅读器改为左右翻页：点按屏幕左/右侧或左右滑动翻页，翻到头自动进上一章/下一章\n- 阅读自动沉浸：默认隐藏导航栏、状态栏和底部工具栏，点按屏幕中间呼出，3 秒后自动隐藏\n- 修复 CI 双池回写源并发冲突"
         }
       ]
     }
