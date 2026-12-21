@@ -1,0 +1,168 @@
+name: Build Jianguo
+
+"on":
+  push:
+    branches: [main]
+    paths-ignore:
+      - "apps.json"
+      - "README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          ls /Applications | grep -E '^Xcode.*\.app$' || true
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Archive (unsigned)
+        run: |
+          PATCH=${{ github.run_number }}
+          [ "$PATCH" -lt 0 ] && PATCH=0
+          VERSION="0.1.$PATCH"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          xcodebuild archive \
+            -project Jianguo.xcodeproj \
+            -scheme Jianguo \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Jianguo.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            MARKETING_VERSION=$VERSION
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Jianguo.xcarchive/Products/Applications/Jianguo.app Payload/
+          zip -r Jianguo.ipa Payload
+          ls -la Jianguo.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: Jianguo-ipa-${{ matrix.os }}
+          path: Jianguo.ipa
+
+      - name: Publish release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" Jianguo.ipa --clobber
+          else
+            gh release create "$TAG" Jianguo.ipa \
+              --title "简果 $TAG" \
+              --notes "未签名 IPA，SideStore / AltStore 自签安装。最低 iOS 18.4。"
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+
+      - name: Update SideStore source
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+
+          tag = os.environ["TAG"]
+          run = os.environ["RUN_NUMBER"]
+          repo = os.environ["REPO"]
+          size = os.path.getsize("Jianguo.ipa")
+          now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          download = f"https://github.com/{repo}/releases/download/{tag}/Jianguo.ipa"
+
+          with open("apps.json", encoding="utf-8") as f:
+              source = json.load(f)
+
+          notes = ""
+          try:
+              lines = open("CHANGELOG.md", encoding="utf-8").read().splitlines()
+              started = False
+              picked = []
+              for line in lines:
+                  if line.startswith("## "):
+                      if started:
+                          break
+                      started = True
+                      continue
+                  if started and line.strip():
+                      picked.append(line.rstrip())
+              notes = "\n".join(picked).strip()
+          except OSError:
+              notes = ""
+
+          app = source["apps"][0]
+          # iconURL 带版本参数，避免 SideStore 按旧 URL 缓存旧图标
+          source["iconURL"] = (
+              f"https://raw.githubusercontent.com/{repo}/main/"
+              f"Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
+              f"?v={tag}"
+          )
+          app["iconURL"] = (
+              f"https://raw.githubusercontent.com/{repo}/main/"
+              f"Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
+              f"?v={tag}"
+          )
+          app["version"] = tag.lstrip("v")
+          app["buildVersion"] = run
+          app["versionDate"] = now
+          app["downloadURL"] = download
+          app["size"] = size
+          # 只显示当前版本更新内容，历史版本保留在 versions 里
+          current = {
+              "version": tag.lstrip("v"),
+              "buildVersion": run,
+              "date": now,
+              "downloadURL": download,
+              "size": size,
+              "localizedDescription": notes or app.get("localizedDescription", ""),
+          }
+          history = [v for v in app.get("versions", [])
+                     if v.get("version") != current["version"]]
+          app["versions"] = [current] + history[:9]
+
+          with open("apps.json", "w", encoding="utf-8") as f:
+              json.dump(source, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          print(f"apps.json -> {download} ({size} bytes)")
+          PY
+          if git diff --quiet apps.json; then
+            echo "apps.json unchanged"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add apps.json
+            git commit -m "Update SideStore source for $TAG [skip ci]"
+            git push origin HEAD:main || (git fetch origin main && git rebase origin/main && git push origin HEAD:main)
+          fi
+
