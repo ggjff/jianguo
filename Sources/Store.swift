@@ -135,3 +135,39 @@ enum ChapterCache {
         }
     }
 }
+
+// MARK: - 书签
+
+struct Bookmark: Codable, Identifiable {
+    var chapterIndex: Int
+    var chapterTitle: String
+    var pageIndex: Int
+    var id: String { "\(chapterIndex)-\(pageIndex)" }
+}
+
+enum BookmarkStore {
+    private static func key(_ bookId: String) -> String { "bookmarks-\(bookId)" }
+
+    static func list(_ bookId: String) -> [Bookmark] {
+        guard let data = UserDefaults.standard.data(forKey: key(bookId)),
+              let marks = try? JSONDecoder().decode([Bookmark].self, from: data)
+        else { return [] }
+        return marks.sorted { ($0.chapterIndex, $0.pageIndex) < ($1.chapterIndex, $1.pageIndex) }
+    }
+
+    static func toggle(bookId: String, chapterIndex: Int,
+                       chapterTitle: String, pageIndex: Int) {
+        var marks = list(bookId)
+        if let i = marks.firstIndex(where: {
+            $0.chapterIndex == chapterIndex && $0.pageIndex == pageIndex
+        }) {
+            marks.remove(at: i)
+        } else {
+            marks.append(Bookmark(chapterIndex: chapterIndex,
+                                  chapterTitle: chapterTitle, pageIndex: pageIndex))
+        }
+        if let data = try? JSONEncoder().encode(marks) {
+            UserDefaults.standard.set(data, forKey: key(bookId))
+        }
+    }
+}

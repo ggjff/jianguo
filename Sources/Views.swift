@@ -446,6 +446,10 @@ struct ReaderView: View {
     @AppStorage("readerTheme") private var themeRaw: Int = 0
     @AppStorage("readerLineSpacing") private var lineSpacingFactor: Double = 0.45
     @AppStorage("readerParagraphSpacing") private var paragraphSpacingLines: Double = 1
+    @AppStorage("readerPageMode") private var pageModeRaw: Int = 0
+    @AppStorage("readerMargin") private var margin: Double = 20
+    @State private var showCatalog = false
+    @State private var brightness: Double = Double(UIScreen.main.brightness)
 
     init(book: Book, chapters: [Chapter], startIndex: Int, startPage: Int = 0) {
         self.book = book
@@ -464,7 +468,7 @@ struct ReaderView: View {
 
     private func pages(paragraphs: [String], title: String?,
                        width: CGFloat, height: CGFloat) -> [String] {
-        let charsPerLine = max(8, Int((width - 40) / fontSize))
+        let charsPerLine = max(8, Int((width - margin * 2) / fontSize))
         let lineHeight = fontSize * (1.2 + lineSpacingFactor)
         let linesPerPage = max(6, Int((height - 48) / lineHeight))
         var lines: [String] = []
@@ -494,6 +498,7 @@ struct ReaderView: View {
     var body: some View {
         GeometryReader { geo in
             let pageTexts = pages(width: geo.size.width, height: geo.size.height)
+            let _ = DispatchQueue.main.async { currentPageCount = pageTexts.count }
             let prevTexts = neighborParagraphs[index - 1].map {
                 pages(paragraphs: $0, title: chapters[index - 1].title,
                       width: geo.size.width, height: geo.size.height)
@@ -528,12 +533,38 @@ struct ReaderView: View {
                         Button("重试") { Task { await load() } }
                     }
                 } else {
-                    PageCurlView(pageTexts: allTexts, page: globalPage,
-                                 fontSize: fontSize,
-                                 lineSpacing: fontSize * lineSpacingFactor,
-                                 foreground: UIColor(theme.foreground),
-                                 background: UIColor(theme.background))
+                    if pageModeRaw == 2 {
+                        ScrollView {
+                            Text(paragraphs.map { "　　" + $0 }.joined(separator: "\n"))
+                                .font(.system(size: fontSize))
+                                .lineSpacing(fontSize * lineSpacingFactor)
+                                .foregroundStyle(theme.foreground)
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                                .padding(.horizontal, margin)
+                                .padding(.vertical, 36)
+                        }
                         .id(index)
+                    } else if pageModeRaw == 1 {
+                        Text(pageTexts[min(page, pageTexts.count - 1)])
+                            .font(.system(size: fontSize))
+                            .lineSpacing(fontSize * lineSpacingFactor)
+                            .foregroundStyle(theme.foreground)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                                   alignment: .topLeading)
+                            .padding(.horizontal, margin)
+                            .padding(.vertical, 16)
+                            .id("\(index)-\(page)")
+                            .transition(.asymmetric(
+                                insertion: .move(edge: pageDirection > 0 ? .trailing : .leading),
+                                removal: .move(edge: pageDirection > 0 ? .leading : .trailing)))
+                    } else {
+                        PageCurlView(pageTexts: allTexts, page: globalPage,
+                                     fontSize: fontSize,
+                                     lineSpacing: fontSize * lineSpacingFactor,
+                                     foreground: UIColor(theme.foreground),
+                                     background: UIColor(theme.background))
+                            .id(index)
+                    }
                     if !showControls {
                     VStack {
                         Spacer()
@@ -611,10 +642,37 @@ struct ReaderView: View {
                 .transition(.opacity)
             }
         }
+        .overlay(alignment: .bottom) {
+            if showControls {
+                VStack(spacing: 4) {
+                    Slider(value: Binding(
+                        get: { Double(page) },
+                        set: { page = Int($0.rounded()) }),
+                        in: 0...Double(max(1, currentPageCount - 1)), step: 1)
+                    Text("第 \(page + 1)/\(currentPageCount) 页")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 84)
+                .transition(.opacity)
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             if showControls {
-                Button { showSpacing = true } label: {
-                    Image(systemName: "textformat.size")
+                HStack(spacing: 20) {
+                    Button { showCatalog = true } label: {
+                        Image(systemName: "list.bullet")
+                    }
+                    Button { toggleBookmark() } label: {
+                        Image(systemName: isBookmarked ? "bookmark.fill" : "bookmark")
+                    }
+                    Button { showSpacing = true } label: {
+                        Image(systemName: "textformat.size")
+                    }
                 }
                 .font(.title3)
                 .padding(.horizontal, 18)
@@ -633,13 +691,43 @@ struct ReaderView: View {
             }
         }
         .onDisappear { hideTask?.cancel() }
+        .sheet(isPresented: $showCatalog) {
+            CatalogView(book: book, chapters: chapters, currentIndex: index) { target in
+                showCatalog = false
+                go(target)
+            } onBookmark: { bm in
+                showCatalog = false
+                if bm.chapterIndex == index {
+                    page = bm.pageIndex
+                } else {
+                    go(bm.chapterIndex)
+                    page = bm.pageIndex
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
         .sheet(isPresented: $showSpacing) {
             SpacingSettingsView(fontSize: $fontSize, themeRaw: $themeRaw,
                                 lineSpacingFactor: $lineSpacingFactor,
-                                paragraphSpacingLines: $paragraphSpacingLines)
-                .presentationDetents([.height(460)])
+                                paragraphSpacingLines: $paragraphSpacingLines,
+                                pageModeRaw: $pageModeRaw, margin: $margin,
+                                brightness: $brightness)
+                .presentationDetents([.height(620)])
                 .presentationDragIndicator(.visible)
         }
+    }
+
+    @State private var currentPageCount = 1
+
+    private var isBookmarked: Bool {
+        BookmarkStore.list(book.id).contains {
+            $0.chapterIndex == index && $0.pageIndex == page
+        }
+    }
+
+    private func toggleBookmark() {
+        BookmarkStore.toggle(bookId: book.id, chapterIndex: index,
+                             chapterTitle: chapter?.title ?? "", pageIndex: page)
     }
 
     private func toggleControls() {
@@ -855,6 +943,9 @@ struct SpacingSettingsView: View {
     @Binding var themeRaw: Int
     @Binding var lineSpacingFactor: Double
     @Binding var paragraphSpacingLines: Double
+    @Binding var pageModeRaw: Int
+    @Binding var margin: Double
+    @Binding var brightness: Double
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -882,6 +973,22 @@ struct SpacingSettingsView: View {
                            range: 0.1...1.0, step: 0.1)
                 spacingRow(title: "段间距", value: $paragraphSpacingLines,
                            range: 0...3, step: 0.5)
+                spacingRow(title: "页边距", value: $margin,
+                           range: 8...48, step: 4)
+                spacingRow(title: "亮度", value: $brightness,
+                           range: 0.05...1, step: 0.05)
+                    .onChange(of: brightness) { _, v in
+                        UIScreen.main.brightness = CGFloat(v)
+                    }
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("翻页方式")
+                    Picker("翻页方式", selection: $pageModeRaw) {
+                        Text("仿真").tag(0)
+                        Text("平移").tag(1)
+                        Text("滚动").tag(2)
+                    }
+                    .pickerStyle(.segmented)
+                }
                 VStack(alignment: .leading, spacing: 10) {
                     Text("主题")
                     Picker("主题", selection: $themeRaw) {
@@ -908,6 +1015,70 @@ struct SpacingSettingsView: View {
                 Text("小").foregroundStyle(.secondary)
                 Slider(value: value, in: range, step: step)
                 Text("大").foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+// MARK: - 目录与书签
+
+struct CatalogView: View {
+    let book: Book
+    let chapters: [Chapter]
+    let currentIndex: Int
+    let onSelect: (Int) -> Void
+    let onBookmark: (Bookmark) -> Void
+    @State private var tab = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("", selection: $tab) {
+                Text("目录").tag(0)
+                Text("书签").tag(1)
+            }
+            .pickerStyle(.segmented)
+            .padding()
+            if tab == 0 {
+                ScrollViewReader { proxy in
+                    List(Array(chapters.enumerated()), id: \.offset) { i, ch in
+                        Button {
+                            onSelect(i)
+                        } label: {
+                            HStack {
+                                Text(ch.title)
+                                    .foregroundStyle(i == currentIndex
+                                                     ? Color.accentColor : .primary)
+                                if i == currentIndex {
+                                    Spacer()
+                                    Image(systemName: "book.fill")
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                            }
+                        }
+                        .id(i)
+                    }
+                    .listStyle(.plain)
+                    .onAppear { proxy.scrollTo(currentIndex, anchor: .center) }
+                }
+            } else {
+                let marks = BookmarkStore.list(book.id)
+                if marks.isEmpty {
+                    ContentUnavailableView("暂无书签", systemImage: "bookmark",
+                                           description: Text("阅读时点右下角书签按钮添加"))
+                } else {
+                    List(marks) { bm in
+                        Button {
+                            onBookmark(bm)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(bm.chapterTitle).foregroundStyle(.primary)
+                                Text("第 \(bm.pageIndex + 1) 页")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .listStyle(.plain)
+                }
             }
         }
     }
