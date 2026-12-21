@@ -135,6 +135,18 @@ struct HomeView: View {
         }
         .navigationTitle("简果")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink { SettingsView() } label: {
+                    Image(systemName: "gearshape")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink { SearchView() } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+            }
+        }
     }
 }
 
@@ -165,11 +177,51 @@ struct CategoryGridView: View {
 struct SearchView: View {
     @State private var query = ""
     @State private var submitted = ""
+    @AppStorage("showSearchHistory") private var showHistory = true
+    @State private var history: [String] =
+        UserDefaults.standard.stringArray(forKey: "searchHistory") ?? []
+
+    private func submit(_ text: String) {
+        let q = text.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        submitted = q
+        history.removeAll { $0 == q }
+        history.insert(q, at: 0)
+        history = Array(history.prefix(20))
+        UserDefaults.standard.set(history, forKey: "searchHistory")
+    }
+
     var body: some View {
         Group {
             if submitted.isEmpty {
-                ContentUnavailableView("搜索小说", systemImage: "magnifyingglass",
-                                       description: Text("输入书名或作者"))
+                if showHistory && !history.isEmpty {
+                    List {
+                        Section {
+                            ForEach(history, id: \.self) { item in
+                                Button(item) { query = item; submit(item) }
+                                    .foregroundStyle(.primary)
+                            }
+                            .onDelete { offsets in
+                                history.remove(atOffsets: offsets)
+                                UserDefaults.standard.set(history, forKey: "searchHistory")
+                            }
+                        } header: {
+                            HStack {
+                                Text("搜索历史")
+                                Spacer()
+                                Button("清空") {
+                                    history = []
+                                    UserDefaults.standard.removeObject(forKey: "searchHistory")
+                                }
+                                .font(.footnote)
+                            }
+                        }
+                    }
+                    .listStyle(.plain)
+                } else {
+                    ContentUnavailableView("搜索小说", systemImage: "magnifyingglass",
+                                           description: Text("输入书名或作者"))
+                }
             } else {
                 BookListView(title: "搜索", loader: { offset in
                     try await APIClient.shared.search(submitted, offset: offset)
@@ -179,7 +231,10 @@ struct SearchView: View {
         }
         .navigationTitle("搜索")
         .searchable(text: $query, prompt: "书名 / 作者")
-        .onSubmit(of: .search) { submitted = query.trimmingCharacters(in: .whitespaces) }
+        .onSubmit(of: .search) { submit(query) }
+        .onChange(of: query) { _, new in
+            if new.isEmpty { submitted = "" }
+        }
     }
 }
 
@@ -211,12 +266,20 @@ struct ShelfView: View {
             }
         }
         .navigationTitle("书架")
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink { SettingsView() } label: {
+                    Image(systemName: "gearshape")
+                }
+            }
+        }
         .navigationDestination(for: Book.self) { BookDetailView(book: $0) }
     }
 }
 
 struct BookDetailView: View {
     @EnvironmentObject private var shelf: ShelfStore
+    @Environment(\.dismiss) private var dismiss
     let book: Book
     @State private var detail: Book?
     @State private var chapters: [Chapter] = []
@@ -346,9 +409,12 @@ struct ReaderView: View {
     @State private var showControls = false
     @State private var page = 0
     @State private var pendingLastPage = false
+    @State private var pageDirection = 1
     @State private var hideTask: Task<Void, Never>?
     @AppStorage("readerFontSize") private var fontSize: Double = 19
     @AppStorage("readerTheme") private var themeRaw: Int = 0
+    @AppStorage("readerLineSpacing") private var lineSpacingFactor: Double = 0.45
+    @AppStorage("readerParagraphSpacing") private var paragraphSpacingLines: Double = 1
 
     init(book: Book, chapters: [Chapter], startIndex: Int) {
         self.book = book
@@ -362,7 +428,7 @@ struct ReaderView: View {
     // 按字号和可用区域估算分页（中文按全角字宽）
     private func pages(width: CGFloat, height: CGFloat) -> [String] {
         let charsPerLine = max(8, Int((width - 40) / fontSize))
-        let lineHeight = fontSize * 1.65
+        let lineHeight = fontSize * (1.2 + lineSpacingFactor)
         let linesPerPage = max(6, Int((height - 48) / lineHeight))
         var lines: [String] = []
         if let title = chapter?.title, !title.isEmpty {
@@ -376,7 +442,7 @@ struct ReaderView: View {
                 lines.append(String(rest.prefix(charsPerLine)))
                 rest = rest.dropFirst(charsPerLine)
             }
-            lines.append("")
+            for _ in 0..<Int(paragraphSpacingLines.rounded()) { lines.append("") }
         }
         if lines.isEmpty { return [""] }
         var result: [String] = []
@@ -403,11 +469,15 @@ struct ReaderView: View {
                 } else {
                     Text(pageTexts[min(page, pageTexts.count - 1)])
                         .font(.system(size: fontSize))
-                        .lineSpacing(fontSize * 0.45)
+                        .lineSpacing(fontSize * lineSpacingFactor)
                         .foregroundStyle(theme.foreground)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .padding(.horizontal, 20)
                         .padding(.vertical, 16)
+                        .id("\(index)-\(page)")
+                        .transition(.asymmetric(
+                            insertion: .move(edge: pageDirection > 0 ? .trailing : .leading),
+                            removal: .move(edge: pageDirection > 0 ? .leading : .trailing)))
                     VStack {
                         Spacer()
                         HStack {
@@ -463,6 +533,7 @@ struct ReaderView: View {
         .navigationBarHidden(!showControls)
         .statusBarHidden(!showControls)
         .toolbar(showControls ? .visible : .hidden, for: .bottomBar)
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItemGroup(placement: .bottomBar) {
                 Button { go(index - 1) } label: { Image(systemName: "chevron.left") }
@@ -476,6 +547,10 @@ struct ReaderView: View {
                     }
                     Button("字号减小") { fontSize = max(14, fontSize - 1) }
                     Button("字号增大") { fontSize = min(28, fontSize + 1) }
+                    Button("行距减小") { lineSpacingFactor = max(0.1, lineSpacingFactor - 0.1) }
+                    Button("行距增大") { lineSpacingFactor = min(1.0, lineSpacingFactor + 0.1) }
+                    Button("段距减小") { paragraphSpacingLines = max(0, paragraphSpacingLines - 1) }
+                    Button("段距增大") { paragraphSpacingLines = min(3, paragraphSpacingLines + 1) }
                 } label: {
                     Image(systemName: "textformat.size")
                 }
@@ -502,13 +577,14 @@ struct ReaderView: View {
     }
 
     private func turnPage(_ delta: Int, total: Int) {
+        pageDirection = delta > 0 ? 1 : -1
         let next = page + delta
         if next < 0 {
             if index > 0 { go(index - 1, toLastPage: true) }
         } else if next >= total {
             if index < chapters.count - 1 { go(index + 1) }
         } else {
-            page = next
+            withAnimation(.easeInOut(duration: 0.25)) { page = next }
         }
     }
 
@@ -530,6 +606,62 @@ struct ReaderView: View {
             shelf.updateProgress(book: book, chapterIndex: index, chapterTitle: chapter.title)
         } catch {
             errorText = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - 设置
+
+struct SettingsView: View {
+    @AppStorage(ChapterCache.limitKey) private var cacheLimitMB: Int = 200
+    @AppStorage("showSearchHistory") private var showSearchHistory = true
+    @State private var cacheBytes: Int64 = 0
+    @State private var showCleared = false
+
+    private var version: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "-"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "-"
+        return "\(v) (\(b))"
+    }
+
+    var body: some View {
+        Form {
+            Section("缓存") {
+                Picker("缓存上限", selection: $cacheLimitMB) {
+                    Text("50 MB").tag(50)
+                    Text("100 MB").tag(100)
+                    Text("200 MB").tag(200)
+                    Text("500 MB").tag(500)
+                    Text("1 GB").tag(1024)
+                }
+                .onChange(of: cacheLimitMB) { _, _ in
+                    ChapterCache.trim()
+                    cacheBytes = ChapterCache.totalBytes()
+                }
+                LabeledContent("当前缓存",
+                               value: ByteCountFormatter.string(
+                                   fromByteCount: cacheBytes, countStyle: .file))
+                Button("清理缓存", role: .destructive) {
+                    ChapterCache.clear()
+                    cacheBytes = ChapterCache.totalBytes()
+                    showCleared = true
+                }
+            }
+            Section("搜索") {
+                Toggle("显示搜索历史", isOn: $showSearchHistory)
+            }
+            Section("关于") {
+                LabeledContent("简果", value: version)
+                Text("纯小说阅读器，无短剧、无登录。内容来自红果/番茄小说后端，仅供个人阅读。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("设置")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { cacheBytes = ChapterCache.totalBytes() }
+        .alert("缓存已清理", isPresented: $showCleared) {
+            Button("好", role: .cancel) {}
         }
     }
 }

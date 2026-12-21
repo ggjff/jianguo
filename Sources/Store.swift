@@ -59,3 +59,77 @@ final class ShelfStore: ObservableObject {
         }
     }
 }
+
+// MARK: - 章节缓存
+
+enum ChapterCache {
+    static let limitKey = "cacheLimitMB"
+    static var limitMB: Int {
+        get {
+            let v = UserDefaults.standard.integer(forKey: limitKey)
+            return v == 0 ? 200 : v
+        }
+        set { UserDefaults.standard.set(newValue, forKey: limitKey) }
+    }
+
+    private static var dir: URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let d = base.appendingPathComponent("chapters", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+
+    private static func file(_ itemId: String) -> URL {
+        dir.appendingPathComponent(itemId.replacingOccurrences(of: "/", with: "_") + ".json")
+    }
+
+    static func read(_ itemId: String) -> [String]? {
+        guard let data = try? Data(contentsOf: file(itemId)),
+              let paras = try? JSONDecoder().decode([String].self, from: data),
+              !paras.isEmpty else { return nil }
+        // 更新访问时间，供 LRU 清理
+        try? FileManager.default.setAttributes(
+            [.modificationDate: Date()], ofItemAtPath: file(itemId).path)
+        return paras
+    }
+
+    static func write(_ itemId: String, _ paras: [String]) {
+        guard let data = try? JSONEncoder().encode(paras) else { return }
+        try? data.write(to: file(itemId), options: .atomic)
+        trim()
+    }
+
+    static func totalBytes() -> Int64 {
+        let urls = (try? FileManager.default.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return urls.reduce(0) {
+            $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+    }
+
+    static func clear() {
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    /// 超过上限时按最久未访问优先删
+    static func trim() {
+        let limit = Int64(limitMB) * 1024 * 1024
+        var total = totalBytes()
+        guard total > limit else { return }
+        let urls = ((try? FileManager.default.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])) ?? [])
+            .sorted {
+                let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey])
+                    .contentModificationDate) ?? .distantPast
+                let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey])
+                    .contentModificationDate) ?? .distantPast
+                return a < b
+            }
+        for url in urls {
+            if total <= limit { break }
+            let size = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            try? FileManager.default.removeItem(at: url)
+            total -= size
+        }
+    }
+}

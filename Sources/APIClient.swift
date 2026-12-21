@@ -376,6 +376,7 @@ actor APIClient {
 
     // MARK: 正文
     func chapterContent(itemId: String) async throws -> [String] {
+        if let cached = ChapterCache.read(itemId) { return cached }
         for attempt in 0..<2 {
             let dev = try await ensureDevice(force: attempt > 0)
             let url = hostB + "/reading/reader/batch_full/v?item_ids=\(itemId)&req_type=1&" + commonQs(dev)
@@ -397,7 +398,7 @@ actor APIClient {
             }
             let html = String(decoding: plain, as: UTF8.self)
             let paras = Self.paragraphs(fromHTML: html)
-            if !paras.isEmpty { return paras }
+            if !paras.isEmpty { ChapterCache.write(itemId, paras); return paras }
         }
         throw APIError.message("正文获取失败")
     }

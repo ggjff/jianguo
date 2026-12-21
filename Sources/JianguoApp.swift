@@ -18,8 +18,6 @@ struct ContentView: View {
                 .tabItem { Label("书城", systemImage: "books.vertical") }
             NavigationStack { ShelfView() }
                 .tabItem { Label("书架", systemImage: "bookmark") }
-            NavigationStack { SearchView() }
-                .tabItem { Label("搜索", systemImage: "magnifyingglass") }
         }
     }
 }
